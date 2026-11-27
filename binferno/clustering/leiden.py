@@ -127,7 +127,10 @@ class LeidenClustering(BaseClustering):
         le=1.0,
         description="Genus conflict edge multiplier; 1.0 disables taxonomy refinement.",
     )
-
+    threads: int = Field(
+        default=6, 
+        description="Manually decide how many workers to use for leiden clustering."
+    )
     max_workers: int = Field(
         default=0,
         ge=0,
@@ -160,7 +163,7 @@ class LeidenClustering(BaseClustering):
         """Choose concurrency before each graph sweep; estimates are not an OOM guarantee."""
         # Heuristic for array copies, Python edge tuples, igraph and optimiser state.
         default_workers=6
-        bytes_per_edge = 768
+        bytes_per_edge = 64
         estimate = (
             max(1, int(self.worker_memory_gb * 2**30))
             if self.worker_memory_gb
@@ -173,6 +176,8 @@ class LeidenClustering(BaseClustering):
             logger.warning(
                 "Job RAM headroom unavailable; limiting Leiden to {} workers.", workers
             )
+        elif self.threads is not None:
+            workers = self.threads
         else:
             usable = int(available * (1.0 - self.memory_reserve_fraction))
             workers = min(cap, usable // estimate)
