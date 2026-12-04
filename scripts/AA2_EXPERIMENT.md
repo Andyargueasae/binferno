@@ -12,7 +12,13 @@ training pipeline. Install Binferno in its existing environment first.
 
 ## Run
 
-    python -m scripts.benchmark_aa2 --fasta assembly.fna --faa proteins.faa --mapping truth.tsv --protein-map protein_map.tsv --out aa2_results --pairs 100000 --seed 42
+    python -m scripts.benchmark_aa2 --fasta /home/yuhtong/scratch/andy/CAMI_datasets/marine/gsa_pacbio/simulation_long_read/anonymous_gsa_pooled.fasta \
+        --faa /home/yuhtong/scratch/andy/CAMI_datasets/comparisons/simulated_coassemblies/marine_lr_gsa/binferno_esmc.mean.attn/simclr/scg/anonymous_gsa_pooled.fasta.scg.faa \
+        --mapping truth.tsv \
+        --protein-map protein_map.tsv \
+        --out aa2_results \
+        --pairs 100000 \
+        --seed 42
 
     python -m pytest tests/test_aa2.py
 
