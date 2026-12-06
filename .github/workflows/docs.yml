@@ -2,66 +2,74 @@ name: docs
 
 on:
   push:
-    branches: main
-
-  # Allows you to run this workflow manually from the Actions tab
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
-concurrency:
-  group: "pages"
-  cancel-in-progress: false
 
 jobs:
   build:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.10"]
     steps:
       - uses: actions/checkout@v4
       - name: Install poetry
         run: pipx install poetry
-      - name: Install dependencies for Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
-          cache: 'poetry'
-      - run: |
-          poetry env use "${{ matrix.python-version }}"
-          poetry install
-      - name: Docs
+          python-version: '3.10'
+          cache: poetry
+      - name: Install dependencies
         run: |
-          cd docs && poetry run sphinx-build -b html -E source ../gh-pages
+          poetry env use 3.10
+          poetry install --no-interaction
+      - name: Build documentation
+        run: |
+          poetry run sphinx-build -b html -E docs/source docs/_build/html
+          test -s docs/_build/html/index.html
       - name: Setup Pages
-        uses: actions/configure-pages@v4
-      - name: Upload artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'gh-pages'
-          name: 'github-pages'
-      - name: List Available Artifacts
-        run: ls -R ${{ github.workspace }}
-      - name: Debug Deployment Step
+          path: docs/_build/html
+          name: github-pages
+          retention-days: 7
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Wait for uploaded Pages artifact metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          echo "Listing all files before deployment:"
-          ls -R gh-pages
+          for attempt in $(seq 1 12); do
+            if gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --paginate --jq '.artifacts[] | select(.name == "github-pages" and .expired == false) | .id' | grep -qE '^[0-9]+$'; then
+              exit 0
+            fi
+            echo "Pages artifact not visible yet (attempt $attempt/12)"
+            sleep 5
+          done
+          echo "::error::Uploaded Pages artifact is not visible in Actions API"
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
-      - name: Verify built site
-        run: |
-          ls -la gh-pages
-          test -f gh-pages/index.html && echo "index.html exists" || (echo "index.html missing" && exit 1)
-          
+        with:
+          artifact_name: github-pages
