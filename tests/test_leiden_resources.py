@@ -52,7 +52,17 @@ def test_worker_selection_scales_with_graph_and_respects_caps(monkeypatch):
     small = model._select_workers(303451, 15, 12, 60, logger)
     large = model._select_workers(303451, 100, 12, 60, logger)
     assert small == 12
-    assert 1 <= large < small
+    # With ample RAM both graphs are CPU-limited.
+    assert large == 12
+
+    # A 20 GiB headroom leaves 15 GiB after the 25% reserve.
+    # The small graph still fits 12 workers; the large graph fits six.
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: 20 * 2**30)
+    assert model._select_workers(303451, 15, 12, 60, logger) == 12
+    assert model._select_workers(303451, 100, 12, 60, logger) == 6
+
+    # Restore ample RAM for the independent cap and override checks below.
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: 100 * 2**30)
     assert (
         LeidenClustering(max_workers=2)._select_workers(303451, 15, 12, 60, logger) == 2
     )
