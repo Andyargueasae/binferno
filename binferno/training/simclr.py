@@ -35,7 +35,7 @@ from .base import (
 )
 from .esmc import prepare_esmc_features
 from .codon_features import prepare_codon_views
-from ..features.coding_regions import read_gff
+from ..features.coding_regions import read_gff, generate_codon_gff
 from .models.codon_encoder import CodonEncoder
 from .protein_batch import feature_tensor, cat_features, unpack_features
 from .scg import SCGMarginLoss, build_scg_groups, prepare_scg_loader
@@ -108,7 +108,8 @@ class SimCLRTrainer(BaseTrainer):
         le=0.5,
         description="Dropout rate for the neural network layers. This is used to prevent overfitting during training.",
     )
-    codon_gff: Path | None = Field(default=None, description="Enable regularised RSCU using table-11 CDS GFF3 for the original assembly.")
+    use_rscu: bool = Field(default=False, description="Enable regularised RSCU with automatic Pyrodigal GFF generation.")
+    codon_gff: Path | None = Field(default=None, description="Optional precomputed table-11 CDS GFF3; also enables RSCU.")
     codon_prior: float = Field(default=5.0, gt=0)
     codon_alpha: float = Field(default=0.10, ge=0, le=1)
     codon_tau: float = Field(default=300.0, gt=0)
@@ -134,12 +135,13 @@ class SimCLRTrainer(BaseTrainer):
         output_dim = self._common.output_dim
         get_individual_embs = self._common.get_individual_embs
 
-        if self.codon_gff is not None:
+        codon_enabled = self.use_rscu or self.codon_gff is not None
+        if codon_enabled:
             if not self.simclrnet or not features.use_kmer or not features.use_coverage:
                 raise ValueError("RSCU requires SimCLRNet with TNF and coverage enabled")
             if self.bin_tax_emb:
                 raise ValueError("RSCU requires canonical fused embeddings, not taxonomy-only output")
-            if not self.codon_gff.is_file():
+            if self.codon_gff is not None and not self.codon_gff.is_file():
                 raise FileNotFoundError(self.codon_gff)
 
         if self._esmc.enabled and self._esmc.fusion == "concat":
@@ -160,10 +162,24 @@ class SimCLRTrainer(BaseTrainer):
 
         # the first step is to generate the augmented views and then turn views into vectors.
         output_aug_dir = output_dir / "augmentation"
-        if self.codon_gff is not None:
+        codon_gff = self.codon_gff
+        if codon_enabled:
             import hashlib
+            if codon_gff is None:
+                import pyrodigal
+                assembly_digest = hashlib.sha256()
+                with open(contigs, "rb") as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        assembly_digest.update(chunk)
+                assembly_digest.update(f"pyrodigal:{pyrodigal.__version__}:meta:table11:gff-v1".encode())
+                codon_gff = output_dir / "annotations" / f"rscu-{assembly_digest.hexdigest()[:20]}.gff"
+                if not codon_gff.exists():
+                    logger.info(f"Predicting table-11 CDS with Pyrodigal: {codon_gff}")
+                    generate_codon_gff(contigs, codon_gff, threads)
+                else:
+                    logger.info(f"Reusing Pyrodigal GFF: {codon_gff}")
             digest = hashlib.sha256()
-            for path in (contigs, self.codon_gff):
+            for path in (contigs, codon_gff):
                 with open(path, "rb") as handle:
                     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                         digest.update(chunk)
@@ -185,7 +201,7 @@ class SimCLRTrainer(BaseTrainer):
             import hashlib
             key = hashlib.sha256(self._esmc.model_dump_json().encode()).hexdigest()[:12]
             output_train_dir = output_train_dir / f"esmc-{key}"
-        if self.codon_gff is not None:
+        if codon_enabled:
             output_train_dir = output_train_dir / f"codon-{codon_key}"
         output_train_dir.mkdir(parents=True, exist_ok=True)
         embedding_path = output_train_dir / "embeddings.tsv"
@@ -263,8 +279,8 @@ class SimCLRTrainer(BaseTrainer):
         
 
         codon_encoder = None
-        if self.codon_gff is not None:
-            regions = read_gff(self.codon_gff)
+        if codon_enabled:
+            regions = read_gff(codon_gff)
             if not any(name in regions for name in namelist):
                 raise ValueError("GFF has no CDS matching retained contig IDs")
             codon_df, counts = prepare_codon_views(
