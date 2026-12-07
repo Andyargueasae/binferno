@@ -1,7 +1,6 @@
 # Codon usage experimental branch
 
-This is a feature-level experiment, not yet an enabled SimCLR training mode.
-No existing production trainer or CLI has been changed.
+This branch includes feature-level experiments and an opt-in SimCLR RSCU residual mode. The production baseline remains unchanged when codon_gff is unset.
 
 ## Inputs and execution
 
@@ -56,6 +55,8 @@ Overlapping CDS contribute separately. Timing excludes I/O and gene calling.
 
 training/codon_features.py aligns codon features and counts to canonical
 view IDs. training/models/codon_encoder.py implements a bounded residual.
-These components are not wired into SimCLR yet. Before enabling, adapt
-config, cache keys, all training/inference/SCG paths and add end-to-end tests.
-Keep existing TNF, coverage and clustering settings fixed for ablations.
+These components are now wired into SimCLRNet through an explicit 60-column trailer (59 centered regularised RSCU features and one sense-codon count), removed before the canonical backbone. Training, SCG loss and original-view inference share the model forward path.
+
+    binferno --contigs assembly.fna --bam-dir sorted_bams/ --output-dir binferno_rscu/ --training.use-simclr --training.simclr.codon-gff genes.gff --training.simclr.codon-prior 5 --training.simclr.codon-alpha 0.1 --training.simclr.codon-tau 300
+
+Use separate output directories for each ablation. GFF must match the assembly and use contiguous table-11 CDS. The first integration supports bounded residual fusion only, not direct concatenation or Barlow Twins. Run `python -m pytest tests/test_codon.py tests/test_codon_views.py tests/test_codon_simclr_integration.py` before production-scale runs. CLI and full training have not yet been execution-verified. Keep existing TNF, coverage and clustering settings fixed for ablations.
