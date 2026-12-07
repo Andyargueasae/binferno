@@ -19,8 +19,8 @@ class CodonEncoder(nn.Module):
     def forward(self, canonical, features, counts):
         if canonical.ndim != 2 or features.ndim != 2 or counts.numel() != len(canonical):
             raise ValueError("Expected aligned batch matrices and codon counts")
-        counts = counts.reshape(-1, 1).to(canonical).clamp_min(0)
+        counts = counts.reshape(-1, 1).to(device=canonical.device, dtype=torch.float32).clamp_min(0)
         weight = counts / (counts + self.tau)
-        residual = F.normalize(self.encoder(features), dim=-1)
-        scale = canonical.norm(dim=-1, keepdim=True).detach()
-        return canonical + self.alpha * weight * scale * residual
+        residual = F.normalize(self.encoder(features).float(), dim=-1)
+        scale = canonical.float().norm(dim=-1, keepdim=True).detach()
+        return canonical.float() + self.alpha * weight * scale * residual

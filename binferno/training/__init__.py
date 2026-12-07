@@ -53,6 +53,8 @@ class BinfernoTrainer(BaseTrainer):
         """
         # determine the training method to be used.
         simclr, barlow_twins = self.use_simclr, self.use_barlowtwins
+        if self.simclr.codon_gff is not None and not simclr:
+            raise ValueError("Codon GFF requires --training.use-simclr")
         train_modules = []
         output_dirs = []
         embeddings = pd.DataFrame()
