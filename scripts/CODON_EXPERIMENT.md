@@ -60,3 +60,15 @@ These components are now wired into SimCLRNet through an explicit 60-column trai
     binferno --contigs assembly.fna --bam-dir sorted_bams/ --output-dir binferno_rscu/ --training.use-simclr --training.simclr.codon-gff genes.gff --training.simclr.codon-prior 5 --training.simclr.codon-alpha 0.1 --training.simclr.codon-tau 300
 
 Use separate output directories for each ablation. GFF must match the assembly and use contiguous table-11 CDS. The first integration supports bounded residual fusion only, not direct concatenation or Barlow Twins. Run `python -m pytest tests/test_codon.py tests/test_codon_views.py tests/test_codon_simclr_integration.py` before production-scale runs. CLI and full training have not yet been execution-verified. Keep existing TNF, coverage and clustering settings fixed for ablations.
+
+
+## Automatic gene prediction
+
+Use `--training.simclr.use-rscu` without `--training.simclr.codon-gff` to
+generate a table-11 GFF automatically with Pyrodigal. The file is cached
+under simclr/annotations, keyed by assembly contents and Pyrodigal version.
+Existing external GFF paths remain supported. SCG and ESM-C retain their
+separate FAA prediction path; when enabled together, gene prediction can
+run twice. No FAA is produced by the RSCU annotation step.
+
+    binferno --contigs assembly.fna --bam-dir sorted_bams/ --output-dir binferno_rscu/ --training.use-simclr --training.simclr.use-rscu --training.simclr.codon-alpha 0.1

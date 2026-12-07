@@ -75,3 +75,50 @@ def view_counts(prepared, start, end):
             c = codes[first:last]
             counts += np.bincount(c[c>=0], minlength=64)
     return counts
+
+
+def generate_codon_gff(contigs, output, threads=1):
+    """Predict table-11 CDS once on original contigs; write GFF atomically."""
+    import os
+    import tempfile
+    from pathlib import Path
+    from concurrent.futures import ThreadPoolExecutor
+    from itertools import islice
+    from Bio import SeqIO
+    import pyrodigal
+
+    output = Path(output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    bins = pyrodigal.MetagenomicBins([
+        b for b in pyrodigal.METAGENOMIC_BINS
+        if b.training_info.translation_table == 11
+    ])
+    finder = pyrodigal.GeneFinder(meta=True, metagenomic_bins=bins)
+    workers = max(1, threads)
+
+    def predict(record):
+        return record.id, finder.find_genes(bytes(record.seq))
+
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=output.parent,
+                                         delete=False) as handle:
+            temporary = handle.name
+            handle.write("##gff-version 3\n")
+            records = SeqIO.parse(str(contigs), "fasta")
+            seen = set()
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                while batch := list(islice(records, 4 * workers)):
+                    for name, genes in pool.map(predict, batch):
+                        if name in seen:
+                            raise ValueError(f"Duplicate contig ID: {name}")
+                        seen.add(name)
+                        genes.write_gff(handle, sequence_id=name, header=False,
+                                        include_translation_table=True)
+        # Validate before publishing; failed predictions cannot leave a cache.
+        read_gff(temporary)
+        os.replace(temporary, output)
+    finally:
+        if temporary is not None and os.path.exists(temporary):
+            os.unlink(temporary)
+    return output
