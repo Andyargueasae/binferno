@@ -130,6 +130,9 @@ def main():
     index.add_items(baseline[test],test,num_threads=1)
     index.set_ef(max(300,k+1))
     candidates,_=index.knn_query(baseline[test],k=k+1,num_threads=1)
+    # HNSW returns uint64 labels; mixing them with signed query indices
+    # promotes stacked pairs to float64, which NumPy cannot use as indices.
+    candidates = candidates.astype(np.intp, copy=False)
     candidates=np.stack([r[r!=q][:k] for q,r in zip(test,candidates)])
     ii=np.repeat(test,k); jj=candidates.ravel()
     graph=distances(np.column_stack([ii,jj]))

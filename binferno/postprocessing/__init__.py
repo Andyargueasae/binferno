@@ -7,7 +7,6 @@ from pydantic import Field
 from typing import Tuple, Dict
 
 from .base import BasePostprocessor
-from .checkm2_quality import evaluate_candidates
 from ..clustering.base import ClusterResult
 from .writer_utils import (
     estimate_bins_quality_nobins,
@@ -18,10 +17,7 @@ from .writer_utils import (
 
 
 class BinfernoPostprocessor(BasePostprocessor):
-    checkm2_database: str = Field(default="", description="CheckM2 DIAMOND .dmnd file; defaults to CHECKM2DB.")
-    checkm2_executable: str = Field(default="checkm2", description="CheckM2 executable, optionally in a separate conda environment.")
-    reuse_checkm2_profile: bool = Field(default=True, description="Reuse a validated CheckM2 candidate report.")
-    checkm_database: Path = Field(default="", description="Legacy CheckM database for plastid mode only")
+    checkm_database: Path = Field(default="", description="Path to CheckM database")
     reuse_checkm_profile: bool = Field(
         default=True,
         description="Reuse matching, successfully completed CheckM profiling steps.",
@@ -58,17 +54,6 @@ class BinfernoPostprocessor(BasePostprocessor):
         output_path = Path(output_path)
         cluster_res_dir = output_path / "cluster_res"
         unitem_profile_dir = cluster_res_dir / "unitem_profile"
-
-        if not plastid:
-            cluster_res_dir.mkdir(parents=True, exist_ok=True)
-            best_method = evaluate_candidates(
-                contigs, cluster_result, cluster_res_dir, self.checkm2_database,
-                num_threads, logger, self.checkm2_executable, self.reuse_checkm2_profile,
-            )
-            logger.info(f"Final result:\t{cluster_res_dir / best_method}")
-            filter_small_bins(logger, str(contigs), str(cluster_res_dir / best_method),
-                              str(output_path), minbinsize=self.minbin_size)
-            return
 
         n_genome = cluster_result.n_genome
 
