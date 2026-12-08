@@ -21,8 +21,8 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: python scripts/check_version.py --tag "$RELEASE_TAG"
-      - run: |
-          poetry install
+      - name: Check locked metadata
+        run: poetry check --lock
       - name: Build library
         run: poetry build
       - name: Validate package metadata and README

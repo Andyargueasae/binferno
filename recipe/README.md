@@ -1,11 +1,6 @@
 # Publish Binferno with conda
 
-This recipe packages Binferno 0.1.0 from the immutable GitHub commit
-`b6207a7eaea2f192ca2cde9f2c50cc2c9a0d202c`, including CORGI removal and PR #7's
-regression fixes. The archive URL and verified SHA256 are recorded in `meta.yaml`.
-This deliberately does not use the older `v0.1.0` tag or PyPI 0.1.0 source, which
-predate these changes. The first conda build number is 0. Future source changes
-require a new source hash and an appropriate version/build-number update.
+This is the 0.1.2 candidate recipe. CI builds the current checkout via `source: {path: ..}`. Before submitting to Bioconda, replace this source with an immutable release commit archive and its independently computed SHA256. Keep version 0.1.2 and build number 0 for the initial release.
 
 All runtime dependencies are declared as conda dependencies. `bio-corgi` is no
 longer required by current main. PyPI names are mapped to conda names:
@@ -29,7 +24,7 @@ conda activate binferno-build
 python -c "from conda_build import api; api.build('recipe', anaconda_upload=False, channel_urls=['conda-forge', 'bioconda'], override_channels=True)"
 ```
 
-The build downloads and verifies the pinned source archive, installs without pip
+The candidate build uses the current checkout, installs without pip
 dependency downloads, and tests the installed package outside the source tree.
 Tests cover CLI/imports, bundled marker files, external executables, and the
 existing pytest suite. CUDA-only and long-running tests retain their normal skip
@@ -44,9 +39,7 @@ to Anaconda.org automatically. Successful rendering alone is not a build test.
 ## Publish through Bioconda (recommended)
 
 1. Review and merge the packaging PR after the full conda CI build passes.
-2. In a fork of `bioconda/bioconda-recipes`, copy this directory's `meta.yaml` to
-   `recipes/binferno/meta.yaml`. It is self-contained: the source URL/hash and
-   tests are included, with no reference to a local checkout.
+2. After merging, download the exact release commit archive, compute `sha256sum`, and replace the local source in `meta.yaml` with its URL and hash. Build the wheel and run `python scripts/check_conda_packaging.py dist/*.whl` (without `--candidate`) to enforce publication-source checks. Copy that immutable recipe into `recipes/binferno/meta.yaml` in your Bioconda fork. Never submit the local-path candidate recipe.
 3. Run Bioconda lint/build checks and open a pull request in that repository.
    Bioconda review, merge and upload make the package publicly installable.
 
@@ -73,7 +66,7 @@ The same built artifact can be uploaded to an account you control. Install
 credentials, then upload the exact tested package:
 
 ```bash
-anaconda upload --user YOUR_CHANNEL /path/to/binferno-0.1.0-*.conda
+anaconda upload --user YOUR_CHANNEL /path/to/binferno-0.1.2-*.conda
 ```
 
 Users then include `-c YOUR_CHANNEL` as well as conda-forge and Bioconda. An

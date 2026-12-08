@@ -1,14 +1,14 @@
 {% set name = "binferno" %}
-{% set version = "0.1.0" %}
+{% set version = "0.1.2" %}
 
 package:
   name: {{ name }}
   version: {{ version }}
 
-# Immutable post-CORGI-removal source, including the fixes merged in PR #7.
+# CI builds the candidate checkout. Replace with an immutable URL and SHA256
+# before submitting to Bioconda.
 source:
-  url: https://github.com/Andyargueasae/binferno/archive/b6207a7eaea2f192ca2cde9f2c50cc2c9a0d202c.tar.gz
-  sha256: 6873d7ee42c8a886e0e5d86fd0fed5cf20588a9d92e465427c37b8644f222c4f
+  path: ..
 
 build:
   number: 0
@@ -75,6 +75,7 @@ test:
     - binferno.postprocessing
   commands:
     - binferno --help
+    - binferno --version | grep -Fx 'binferno {{ version }}'
     - python -c "from importlib.resources import files; root = files('binferno'); assert all(root.joinpath('auxiliary', f).is_file() for f in ('marker.hmm', 'bacar_marker.hmm', 'pltd_marker.hmm')); assert all(root.joinpath('postprocessing', 'scripts', 'checkm_ms', f).is_file() for f in ('archaea.ms', 'bacteria.ms', 'plastid.ms'))"
     - command -v run_FragGeneScan.pl
     - hmmsearch -h
