@@ -58,18 +58,59 @@ def test_postprocessor_calls_expected_pipeline_non_plastid(tmp_path, monkeypatch
         },
     )
 
-    calls = []
-    def fake_evaluate(*args):
-        calls.append(args)
+    calls = {"profile_setup": 0, "run": 0, "run_pltd": 0, "estimate": 0, "filter": 0}
+
+    class DummyProfiler:
+        def __init__(self, cpus, logger):
+            self.cpus = cpus
+            self.logger = logger
+
+        def profile_setup(self, database):
+            calls["profile_setup"] += 1
+
+        def run(self, bin_dirs, out_dir, skip_existing=True, quality_reports=True):
+            calls["run"] += 1
+
+        def run_pltd(self, bin_dirs, out_dir, skip_existing=True, quality_reports=True):
+            calls["run_pltd"] += 1
+
+    def fake_estimate_bins_quality_nobins(
+        bac_mg_table, ar_mg_table, res_path, cluster_result
+    ):
+        calls["estimate"] += 1
         return "weight_seed_kmeans_k_2_result.tsv"
 
-    monkeypatch.setattr("binferno.postprocessing.evaluate_candidates", fake_evaluate)
-    monkeypatch.setattr("binferno.postprocessing.filter_small_bins", lambda *a, **kw: None)
-    processor = BinfernoPostprocessor(minbin_size=1000)
-    processor(contigs=contigs, cluster_result=cluster_result, output_path=output_dir,
-              num_threads=1, logger=logger, plastid=False)
-    assert len(calls) == 1
-    assert calls[0][1] is cluster_result
+    def fake_filter_small_bins(
+        log, contigs_path, best_method_path, output_path, minbinsize
+    ):
+        calls["filter"] += 1
+
+    monkeypatch.setattr("binferno.postprocessing.GenomeProfiler", DummyProfiler)
+    monkeypatch.setattr(
+        "binferno.postprocessing.estimate_bins_quality_nobins",
+        fake_estimate_bins_quality_nobins,
+    )
+    monkeypatch.setattr(
+        "binferno.postprocessing.filter_small_bins",
+        fake_filter_small_bins,
+    )
+
+    processor = BinfernoPostprocessor(checkm_database=tmp_path, minbin_size=1000)
+    processor(
+        contigs=contigs,
+        cluster_result=cluster_result,
+        output_path=output_dir,
+        num_threads=1,
+        logger=logger,
+        plastid=False,
+    )
+
+    assert calls["profile_setup"] == 1
+    assert calls["run"] == 1
+    assert calls["run_pltd"] == 0
+    assert calls["estimate"] == 1
+    assert calls["filter"] == 1
+    assert (output_dir / "cluster_res" / "unitem_profile").exists()
 
 
 def test_postprocessor_calls_expected_pipeline_plastid(tmp_path, monkeypatch):

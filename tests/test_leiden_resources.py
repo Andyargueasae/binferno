@@ -52,7 +52,17 @@ def test_worker_selection_scales_with_graph_and_respects_caps(monkeypatch):
     small = model._select_workers(303451, 15, 12, 60, logger)
     large = model._select_workers(303451, 100, 12, 60, logger)
     assert small == 12
-    assert 1 <= large < small
+    # With ample RAM both graphs are CPU-limited.
+    assert large == 12
+
+    # A 20 GiB headroom leaves 15 GiB after the 25% reserve.
+    # The small graph still fits 12 workers; the large graph fits six.
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: 20 * 2**30)
+    assert model._select_workers(303451, 15, 12, 60, logger) == 12
+    assert model._select_workers(303451, 100, 12, 60, logger) == 6
+
+    # Restore ample RAM for the independent cap and override checks below.
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: 100 * 2**30)
     assert (
         LeidenClustering(max_workers=2)._select_workers(303451, 15, 12, 60, logger) == 2
     )
@@ -203,3 +213,17 @@ def test_hnsw_and_leiden_have_separate_cpu_budgets(
     )
     assert len(submitted) == 1
     assert [p for p, _ in submitted[0]["runs"]] == [missing]
+
+
+def test_manual_worker_cap_respects_cpu_jobs_and_memory(monkeypatch):
+    model = LeidenClustering(threads=20, max_workers=3)
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: 100 * 2**30)
+    assert model._select_workers(10, 15, 2, 60, logger) == 2
+    assert model._select_workers(10, 15, 12, 1, logger) == 1
+    assert model._select_workers(10, 15, 12, 60, logger) == 3
+    assert LeidenClustering(threads=2)._select_workers(10, 15, 12, 60, logger) == 2
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: 100 * 2**20)
+    with pytest.raises(MemoryError, match="Insufficient RAM"):
+        model._select_workers(10, 15, 12, 60, logger)
+    monkeypatch.setattr(module, "_available_memory_bytes", lambda: None)
+    assert LeidenClustering(threads=2)._select_workers(10, 15, 12, 60, logger) == 2

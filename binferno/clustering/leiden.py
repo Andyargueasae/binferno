@@ -127,9 +127,10 @@ class LeidenClustering(BaseClustering):
         le=1.0,
         description="Genus conflict edge multiplier; 1.0 disables taxonomy refinement.",
     )
-    threads: int = Field(
-        default=6, 
-        description="Manually decide how many workers to use for leiden clustering."
+    threads: Optional[int] = Field(
+        default=None,
+        ge=1,
+        description="Optional additional cap on Leiden workers; automatic by default."
     )
     max_workers: int = Field(
         default=0,
@@ -171,13 +172,13 @@ class LeidenClustering(BaseClustering):
         )
         available = _available_memory_bytes()
         cap = min(cpu_budget, pending_jobs, self.max_workers or cpu_budget)
+        if self.threads is not None:
+            cap = min(cap, self.threads)
         if available is None:
             workers = min(cap, default_workers)
             logger.warning(
                 "Job RAM headroom unavailable; limiting Leiden to {} workers.", workers
             )
-        elif self.threads is not None:
-            workers = self.threads
         else:
             usable = int(available * (1.0 - self.memory_reserve_fraction))
             workers = min(cap, usable // estimate)
