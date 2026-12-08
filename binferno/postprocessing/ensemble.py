@@ -164,6 +164,16 @@ def run_ensemble(assembly, result, output, logger, threads=16, min_size=200000,
         raise ValueError("Invalid ensemble configuration")
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if (output / "binferno_res.tsv").exists() or ((output / "res_bins").exists() and any((output / "res_bins").iterdir())):
+        raise ValueError("Use a fresh output directory for ensemble postprocessing")
+    if use_galah and shutil.which(galah) is None:
+        raise ValueError(f"Galah executable not found: {galah}")
+    if not pilot:
+        if shutil.which(checkm2) is None:
+            raise ValueError(f"CheckM2 executable not found: {checkm2}")
+        db = Path(database or os.environ.get("CHECKM2DB", "")).expanduser().resolve()
+        if not db.is_file() or db.suffix != ".dmnd":
+            raise ValueError("CheckM2 database must be a .dmnd file")
     work = output / "ensemble"
     work.mkdir()
     metrics = {}
@@ -258,7 +268,9 @@ def run_ensemble(assembly, result, output, logger, threads=16, min_size=200000,
     selected = select_nonoverlapping(unique, scores, min_completeness, max_contamination, ani_groups)
     chosen = set(selected)
     final = output / "res_bins"
-    final.mkdir()
+    final.mkdir(exist_ok=True)
+    if any(final.iterdir()):
+        raise ValueError(f"Final bin directory is not empty: {final}")
     with (output/"binferno_res.tsv").open("w") as f, (work/"selection.tsv").open("w") as q:
         writer = csv.writer(q, delimiter="\t")
         writer.writerow(["Name","Completeness","Contamination","status"])

@@ -31,3 +31,46 @@ def test_empty_protein(tmp_path):
     assert read_quality_report(p,{"A","B"},{"B"})=={"A":(95,1)}
     with pytest.raises(ValueError,match="Missing"):
         read_quality_report(p,{"A","B"})
+
+
+def test_ensemble_mocked_prediction(tmp_path, monkeypatch):
+    import pandas as pd
+    from loguru import logger
+    from binferno.clustering.base import ClusterResult
+    from binferno.postprocessing import BinfernoPostprocessor
+    from binferno.postprocessing import ensemble
+    fasta=tmp_path/"assembly.fa"
+    fasta.write_text(">a\nAAAA\n>b\nCCCC\n>c\nGGGG\n>d\nTTTT\n")
+    db=tmp_path/"db.dmnd"
+    db.touch()
+    out=tmp_path/"out"
+    (out/"res_bins").mkdir(parents=True)
+    result=ClusterResult(n_genome=2,clusters={
+        "first.tsv":pd.DataFrame({"contig_id":["a","b","c","d"],"cluster_id":[0,0,1,1]}),
+        "second.tsv":pd.DataFrame({"contig_id":["a","b","c","d"],"cluster_id":[0,1,0,1]}),
+    })
+    monkeypatch.setattr(ensemble.shutil,"which",lambda _: "/mock/checkm2")
+    def predict(cmd, **kwargs):
+        from pathlib import Path
+        inputs=Path(cmd[cmd.index("--input")+1])
+        pred=Path(cmd[cmd.index("--output-directory")+1])
+        pred.mkdir()
+        proteins=pred/"protein_files"
+        proteins.mkdir()
+        files=sorted(inputs.glob("*.fa"))
+        rows=["Name\tCompleteness\tContamination"]
+        for i,f in enumerate(files):
+            if i==3:
+                (proteins/(f.stem+".faa")).touch()
+            else:
+                rows.append(f"{f.stem}\t{99-i}\t1")
+        (pred/"quality_report.tsv").write_text("\n".join(rows)+"\n")
+    monkeypatch.setattr(ensemble.subprocess,"run",predict)
+    processor=BinfernoPostprocessor(backend="membership",minbin_size=1,
+                                    checkm2_database=str(db))
+    processor(fasta,result,out,1,logger,False)
+    lines=(out/"binferno_res.tsv").read_text().splitlines()
+    ids=[line.split("\t")[0] for line in lines]
+    assert len(ids)==len(set(ids))==4
+    assert len(list((out/"res_bins").glob("*.fa")))==2
+    assert "empty_protein" in (out/"ensemble/selection.tsv").read_text()
