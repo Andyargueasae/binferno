@@ -1,6 +1,6 @@
 [project]
 name = "binferno"
-version = "0.1.0"
+version = "0.1.2"
 description = "Metagenomic binner using SimCLR and Barlow Twins training, with taxonomic embeddings by Corgi to improve microbial genome binning."
 
 authors = [
