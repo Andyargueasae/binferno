@@ -19,7 +19,7 @@ Alternatively, you can also try conda to install it.
         -c conda-forge -c bioconda \
         'python=3.10' 'binferno=0.1.0'
 
-For now binferno is both up to date in both pypi releases and conda releases. We will notify if there are any changes in the future. 
+The command above installs the previously released 0.1.0 package. PyPI and Bioconda releases may become available at different times. Check the package version before running a workflow. 
 
 Other data configurations
 =========================

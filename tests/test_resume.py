@@ -296,3 +296,15 @@ def test_postprocess_only_requires_existing_results(job):
 def test_postprocess_only_rejects_train_only(job):
     with pytest.raises(ValueError, match="cannot be used together"):
         binferno(**job, postprocess_only=True, train_only=True)
+
+
+def test_postprocessing_rerun_does_not_keep_stale_bins(job):
+    binferno(**job)
+    out = job["output_dir"]
+    stale = out / "res_bins" / "stale.fa"
+    stale.write_text(">stale\\nACGT\\n")
+    (out / ".resume" / "postprocessing.pkl").unlink()
+    binferno(**job)
+    assert not stale.exists()
+    assert list((out / ".resume").glob("previous-postprocessing-*/res_bins/stale.fa"))
+    assert job["postprocessor"].called == 2

@@ -79,6 +79,19 @@ def binferno(
     output_dir.mkdir(parents=True, exist_ok=True)
     logger.add(f"{output_dir}/binferno.log", rotation="1 MB", retention="10 days")
 
+    def archive_final_outputs():
+        import tempfile
+        paths = [p for p in (output_dir / "res_bins", output_dir / "binferno_res.tsv")
+                 if p.exists()]
+        if not paths:
+            return
+        archive_root = output_dir / ".resume"
+        archive_root.mkdir(exist_ok=True)
+        archive = Path(tempfile.mkdtemp(prefix="previous-postprocessing-", dir=archive_root))
+        for path in paths:
+            path.rename(archive / path.name)
+        logger.info(f"Preserved previous final outputs in {archive}.")
+
     if postprocess_only:
         import pickle
         from binferno.clustering.base import ClusterResult
@@ -91,6 +104,8 @@ def binferno(
         if not isinstance(cluster_result, ClusterResult) or not cluster_result.clusters:
             raise ValueError(f"No valid clustering candidates in {result_path}")
         logger.info(f"Finishing postprocessing from {result_path}.")
+        archive_final_outputs()
+        (output_dir / ".resume" / "postprocessing.pkl").unlink(missing_ok=True)
         (output_dir / "res_bins").mkdir(parents=True, exist_ok=True)
         postprocessor(
             contigs=contigs,
@@ -213,6 +228,8 @@ def binferno(
         logger.info("Reusing completed postprocessing. Binferno pipeline already completed successfully.")
         return
 
+    archive_final_outputs()
+    results_output_dir.mkdir(parents=True, exist_ok=True)
     postprocessor(
         contigs=contigs,
         cluster_result=cluster_result,
