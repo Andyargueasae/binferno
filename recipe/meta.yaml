@@ -66,6 +66,7 @@ test:
     - pytest >=9.0.1
   source_files:
     - tests
+    - scripts
     - pyproject.toml
   imports:
     - binferno.main
