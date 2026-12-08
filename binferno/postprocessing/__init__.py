@@ -4,7 +4,7 @@ from pathlib import Path
 
 import loguru
 from pydantic import Field
-from typing import Tuple, Dict
+from typing import Tuple, Dict, Literal
 
 from .base import BasePostprocessor
 from ..clustering.base import ClusterResult
@@ -17,6 +17,16 @@ from .writer_utils import (
 
 
 class BinfernoPostprocessor(BasePostprocessor):
+    backend: Literal["checkm", "membership", "membership-galah"] = "checkm"
+    membership_threshold: float = Field(default=0.95, gt=0, le=1)
+    ensemble_keep: int = Field(default=2, ge=1)
+    galah_executable: str = "galah"
+    galah_ani: float = Field(default=99.9, gt=0, le=100)
+    galah_af: float = Field(default=90.0, gt=0, le=100)
+    checkm2_executable: str = "checkm2"
+    checkm2_database: str = ""
+    ensemble_min_completeness: float = Field(default=0, ge=0, le=100)
+    ensemble_max_contamination: float = Field(default=100, ge=0)
     checkm_database: Path = Field(default="", description="Path to CheckM database")
     reuse_checkm_profile: bool = Field(
         default=True,
@@ -54,6 +64,19 @@ class BinfernoPostprocessor(BasePostprocessor):
         output_path = Path(output_path)
         cluster_res_dir = output_path / "cluster_res"
         unitem_profile_dir = cluster_res_dir / "unitem_profile"
+
+        if self.backend != "checkm":
+            if plastid:
+                raise ValueError("CheckM2 ensemble is not supported for plastid mode")
+            from .ensemble import run_ensemble
+            return run_ensemble(
+                contigs, cluster_result, output_path, logger, num_threads,
+                self.minbin_size, self.membership_threshold, self.ensemble_keep,
+                self.backend == "membership-galah", self.galah_executable,
+                self.galah_ani, self.galah_af, self.checkm2_executable,
+                self.checkm2_database, min_completeness=self.ensemble_min_completeness,
+                max_contamination=self.ensemble_max_contamination,
+            )
 
         n_genome = cluster_result.n_genome
 
