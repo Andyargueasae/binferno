@@ -48,6 +48,36 @@ To verify installation, run:
     binferno --help
     
 
+Resuming an interrupted run
+==========================
+
+Rerun the same command with the same ``--output-dir`` to resume automatically.
+Binferno reuses matching SimCLR/Barlow Twins embeddings (including the existing
+``codon-*`` and ``esmc-*`` training directories), or loads a completed model to
+finish embedding inference. Incomplete embedding tables are regenerated.
+Augmentation caches preserve the crop sequences and coordinates needed by
+coverage and codon features. Existing FASTAs without coordinate metadata are
+checked against regenerated crops before their feature tables are reused.
+
+Completed dimension reduction, clustering, and final output generation are
+recorded in ``OUTPUT_DIR/.resume``. Subsequent runs skip these stages when their
+inputs and required output files still match. Interrupted postprocessing reuses
+completed clustering and the existing CheckM profile cache. A changed clustering
+input preserves the previous clustering and final outputs under
+``.resume/previous-run-*`` before starting a new run.
+
+To finish only postprocessing from an existing ``cluster_res/cluster_results.pkl``,
+add ``--postprocess-only --postprocessor.checkm-database /path/to/checkm_data``
+to the original command. This explicitly skips augmentation, training, reduction,
+and clustering, even if the current training hash differs from the original run.
+
+Older ``cluster_res/cluster_results.pkl`` files are adopted on the first rerun,
+assuming the original inputs and options are unchanged, because older versions
+did not record those options. Delete that pickle before rerunning if the old
+clustering settings are unknown or have changed. A ``--train-only`` run stops
+after embeddings; rerun without that option to continue the pipeline.
+
+
 Input Data
 ================
 

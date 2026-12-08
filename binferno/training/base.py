@@ -6,12 +6,14 @@ from pydantic import BaseModel, PrivateAttr
 import pandas as pd
 from pathlib import Path
 import torch
+import pyfastx
 import torch.nn.functional as F
 import torch.nn as nn
 from loguru._logger import Logger
 from typing import List, Dict, Tuple
 
 from ..features import BinfernoFeatureBuilder
+from ..cache import cache_key, config_identity, file_identity, load_stage, save_stage
 from .config import CommonTrainingConfig, SCGConfig
 from .protein_batch import feature_tensor
 
@@ -38,6 +40,73 @@ class BaseTrainer(BaseModel):
         raise NotImplementedError(
             "The __call__ method must be implemented by the subclass."
         )
+    def load_completed_embeddings(self, path, contigs, logger, extra_files=()):
+        if not path.is_file() or any(not Path(p).is_file() for p in extra_files):
+            return None
+        try:
+            embeddings = pd.read_csv(path, sep="\t", header=0, index_col=0, dtype={0: str})
+            expected = [str(name).split()[0] for name, seq in pyfastx.Fastx(str(contigs))
+                        if len(seq) >= self._common.contig_length]
+            if (embeddings.empty or not embeddings.index.is_unique
+                    or set(embeddings.index) != set(expected)
+                    or not np.isfinite(embeddings.to_numpy(dtype=float)).all()):
+                raise ValueError("Incomplete or invalid embedding table")
+        except (OSError, ValueError, pd.errors.ParserError):
+            logger.warning(f"Ignoring incomplete embeddings at {path}; resuming inference/training.")
+            return None
+        logger.info(f"Reusing completed embeddings at {path}.")
+        return embeddings
+
+    def cached_augmentation(self, contigs, view_num, contig_length, output_dir):
+        """Persist crops together with coordinates, which FASTA alone cannot recover.
+
+        Legacy FASTAs can retain their feature caches only when regenerated crops
+        exactly match them. In repetitive sequence, substring searches cannot
+        reliably recover the original coverage/CDS coordinates.
+        """
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        key = cache_key(
+            "augmentation-v1", file_identity(contigs), type(self).__name__,
+            config_identity(self), view_num, contig_length, self._common.seed,
+        )
+        cache_path = output_dir / "fragments.pkl"
+        cached = load_stage(cache_path, key)
+        if cached is not None:
+            return cached
+
+        fragments, all_fragments = self.augmentation(
+            fasta_file=str(contigs), num_views=view_num,
+            length_threshold=contig_length,
+        )
+        views = {
+            output_dir / f"augmented_fragments_view{view}.fasta": [
+                (header, seq) for header, seq in all_fragments
+                if header.endswith(f".{view}")
+            ]
+            for view in range(view_num)
+        }
+        matches = True
+        for path, expected in views.items():
+            try:
+                actual = list(pyfastx.Fastx(str(path))) if path.is_file() else None
+                matches = matches and actual == expected
+            except (OSError, RuntimeError, ValueError):
+                matches = False
+        if not matches:
+            # These tables describe crop sequences/coordinates, not just IDs.
+            for name in ("features.tsv", "coverage_features.tsv", "kmer_features.tsv",
+                         "taxonomy_features.tsv"):
+                (output_dir / name).unlink(missing_ok=True)
+            for path, records in views.items():
+                temporary = path.with_suffix(".fasta.tmp")
+                with temporary.open("w") as handle:
+                    for header, seq in records:
+                        handle.write(f">{header}\n{seq}\n")
+                temporary.replace(path)
+        save_stage(cache_path, key, (fragments, all_fragments), views)
+        return fragments, all_fragments
+
     def seed_worker(self, worker_id: int):
         """Seed worker processes for DataLoader reproducibility."""
         worker_seed = torch.initial_seed() % 2**10

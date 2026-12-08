@@ -206,11 +206,17 @@ class SimCLRTrainer(BaseTrainer):
         output_train_dir.mkdir(parents=True, exist_ok=True)
         embedding_path = output_train_dir / "embeddings.tsv"
 
-        if embedding_path.exists():
-            logger.info(
-                f"Embeddings already exist at {embedding_path}. Loading embeddings from file."
-            )
-            embeddings = pd.read_csv(embedding_path, sep="\t", header=0, index_col=0)
+        extra_files = []
+        if self._common.get_individual_embs:
+            extra_files.append(output_train_dir / "cov_embeddings.tsv")
+            if not self.simclrnet:
+                extra_files.append(output_train_dir / "tnf_embeddings.tsv")
+        if self.get_covout:
+            extra_files.append(output_train_dir / "cov_embeddings.tsv")
+        if self.get_taxout and features.use_taxonomy:
+            extra_files.append(output_train_dir / "tax_embeddings.tsv")
+        embeddings = self.load_completed_embeddings(embedding_path, contigs, logger, extra_files)
+        if embeddings is not None:
             return embeddings
 
         self.unify_seeds(
@@ -1395,39 +1401,7 @@ class SimCLRTrainer(BaseTrainer):
         """
         Augmentation of contigs only. The returned data is a dictionary storing: raw contig -> ( seq, header, (start, end) )
         """
-        # three things used across the stage:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        FragMent_Dict: OrderedDict = OrderedDict()
-        All_Fragments: list = []
-
-        FragMent_Dict, All_Fragments = self.augmentation(
-            fasta_file=str(contigs),
-            num_views=view_num,
-            length_threshold=contig_length,
-        )
-
-        # save the fragments to file for potential reuse in the future stages, to save time for augmentation in the future.
-
-        for view in range(view_num):
-            output_fasta = os.path.join(
-                output_dir, f"augmented_fragments_view{view}.fasta"
-            )
-            view_fragments = [
-                (header, seq)
-                for header, seq in All_Fragments
-                if header.endswith(f".{view}")
-            ]
-            with open(output_fasta, "w") as f:
-                for fragment_header, fragment_seq in view_fragments:
-                    f.write(f">{fragment_header}\n")
-                    f.write(f"{fragment_seq}\n")
-
-        # copy raw fasta file to augmented_fragments_view0.fasta.
-        # raw_fasta = os.path.join(output_dir, f"augmented_fragments_view0.fasta")
-        # if not os.path.exists(raw_fasta):
-        #     os.symlink(os.path.abspath(contigs), raw_fasta) # create a symbolic link to the original contigs fasta file for view 0, which is the unaugmented view.
-
-        return FragMent_Dict, All_Fragments
+        return self.cached_augmentation(contigs, view_num, contig_length, output_dir)
 
 
 def _first_nonfinite_report(model, x_comp, x_cov, tax_features, logger):
