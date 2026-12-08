@@ -111,7 +111,7 @@ class SimCLRTrainer(BaseTrainer):
     use_rscu: bool = Field(default=False, description="Enable regularised RSCU with automatic Pyrodigal GFF generation.")
     codon_gff: Path | None = Field(default=None, description="Optional precomputed table-11 CDS GFF3; also enables RSCU.")
     codon_prior: float = Field(default=5.0, gt=0)
-    codon_alpha: float = Field(default=0.10, ge=0, le=1)
+    codon_alpha: float = Field(default=0.05, ge=0, le=1)
     codon_tau: float = Field(default=300.0, gt=0)
     codon_hidden_dim: int = Field(default=64, ge=1)
 
