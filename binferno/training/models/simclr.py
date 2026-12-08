@@ -164,9 +164,11 @@ class SimCLRNet(nn.Module):
         alpha_tax: float = 0.05,
         protein_encoder=None,
         fusion: Optional[str] = "residual",
+        codon_encoder=None,
     ):
         super(SimCLRNet, self).__init__()
         self.protein_encoder = protein_encoder
+        self.codon_encoder = codon_encoder
         self.pretrained_model = pretrained_model
         self.cov_model = cov_model
         self.tax_model = tax_model
@@ -226,6 +228,11 @@ class SimCLRNet(nn.Module):
     def forward(self, x, x2=None, x3=None, contig_ids=None, view_ids=None):
         x, protein_ids, view_ids = unpack_features(x, contig_ids, view_ids)
         x2, _, _ = unpack_features(x2)
+        if self.codon_encoder is not None:
+            expected = self.in_sz - (self.cov_model.out_sz if self.cov_model is not None else 0)
+            if x.ndim != 2 or x.shape[1] != expected + 60:
+                raise ValueError("Expected canonical composition followed by 59 RSCU values and one count")
+            x, codon_features, codon_counts = x[:, :-60], x[:, -60:-1], x[:, -1]
         if self.pretrained_model is not None and self.cov_model is None:
             kmeremb = self.pretrained_model(x)
             x = torch.cat([F.normalize(self.pretrained_model(x)), x2], dim=-1)
@@ -284,6 +291,9 @@ class SimCLRNet(nn.Module):
                 protein_ids,
                 view_ids,
             )
+
+        if self.codon_encoder is not None:
+            output = self.codon_encoder(output, codon_features, codon_counts)
 
         if self.cov_model is not None:
             if self.pretrained_model is not None:

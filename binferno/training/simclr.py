@@ -34,6 +34,9 @@ from .base import (
     PARENTAL_ARRAY,
 )
 from .esmc import prepare_esmc_features
+from .codon_features import prepare_codon_views
+from ..features.coding_regions import read_gff, generate_codon_gff
+from .models.codon_encoder import CodonEncoder
 from .protein_batch import feature_tensor, cat_features, unpack_features
 from .scg import SCGMarginLoss, build_scg_groups, prepare_scg_loader
 
@@ -105,6 +108,13 @@ class SimCLRTrainer(BaseTrainer):
         le=0.5,
         description="Dropout rate for the neural network layers. This is used to prevent overfitting during training.",
     )
+    use_rscu: bool = Field(default=False, description="Enable regularised RSCU with automatic Pyrodigal GFF generation.")
+    codon_gff: Path | None = Field(default=None, description="Optional precomputed table-11 CDS GFF3; also enables RSCU.")
+    codon_prior: float = Field(default=5.0, gt=0)
+    codon_alpha: float = Field(default=0.05, ge=0, le=1)
+    codon_tau: float = Field(default=300.0, gt=0)
+    codon_hidden_dim: int = Field(default=64, ge=1)
+
     def __call__(
         self,
         contigs: Path,
@@ -125,6 +135,15 @@ class SimCLRTrainer(BaseTrainer):
         output_dim = self._common.output_dim
         get_individual_embs = self._common.get_individual_embs
 
+        codon_enabled = self.use_rscu or self.codon_gff is not None
+        if codon_enabled:
+            if not self.simclrnet or not features.use_kmer or not features.use_coverage:
+                raise ValueError("RSCU requires SimCLRNet with TNF and coverage enabled")
+            if self.bin_tax_emb:
+                raise ValueError("RSCU requires canonical fused embeddings, not taxonomy-only output")
+            if self.codon_gff is not None and not self.codon_gff.is_file():
+                raise FileNotFoundError(self.codon_gff)
+
         if self._esmc.enabled and self._esmc.fusion == "concat":
             if not self.simclrnet:
                 raise ValueError(
@@ -143,6 +162,37 @@ class SimCLRTrainer(BaseTrainer):
 
         # the first step is to generate the augmented views and then turn views into vectors.
         output_aug_dir = output_dir / "augmentation"
+        codon_gff = self.codon_gff
+        if codon_enabled:
+            import hashlib
+            if codon_gff is None:
+                import pyrodigal
+                assembly_digest = hashlib.sha256()
+                with open(contigs, "rb") as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        assembly_digest.update(chunk)
+                assembly_digest.update(f"pyrodigal:{pyrodigal.__version__}:meta:table11:gff-v1".encode())
+                codon_gff = output_dir / "annotations" / f"rscu-{assembly_digest.hexdigest()[:20]}.gff"
+                if not codon_gff.exists():
+                    logger.info(f"Predicting table-11 CDS with Pyrodigal: {codon_gff}")
+                    generate_codon_gff(contigs, codon_gff, threads)
+                else:
+                    logger.info(f"Reusing Pyrodigal GFF: {codon_gff}")
+            digest = hashlib.sha256()
+            for path in (contigs, codon_gff):
+                with open(path, "rb") as handle:
+                    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(chunk)
+                digest.update(b"\\0")
+            digest.update(self.model_dump_json().encode())
+            digest.update(self._common.model_dump_json().encode())
+            digest.update(self._scg.model_dump_json().encode())
+            digest.update(features.model_dump_json().encode())
+            for path in sorted(Path(bam).glob("*.bam")):
+                stat = path.stat()
+                digest.update(str((path.resolve(), stat.st_size, stat.st_mtime_ns)).encode())
+            codon_key = digest.hexdigest()[:16]
+            output_aug_dir = output_aug_dir / f"codon-{codon_key}"
         output_aug_dir.mkdir(parents=True, exist_ok=True)
         output_train_dir = output_dir / "training"
         annotation_dir = output_dir / "scg"
@@ -151,14 +201,22 @@ class SimCLRTrainer(BaseTrainer):
             import hashlib
             key = hashlib.sha256(self._esmc.model_dump_json().encode()).hexdigest()[:12]
             output_train_dir = output_train_dir / f"esmc-{key}"
+        if codon_enabled:
+            output_train_dir = output_train_dir / f"codon-{codon_key}"
         output_train_dir.mkdir(parents=True, exist_ok=True)
         embedding_path = output_train_dir / "embeddings.tsv"
 
-        if embedding_path.exists():
-            logger.info(
-                f"Embeddings already exist at {embedding_path}. Loading embeddings from file."
-            )
-            embeddings = pd.read_csv(embedding_path, sep="\t", header=0, index_col=0)
+        extra_files = []
+        if self._common.get_individual_embs:
+            extra_files.append(output_train_dir / "cov_embeddings.tsv")
+            if not self.simclrnet:
+                extra_files.append(output_train_dir / "tnf_embeddings.tsv")
+        if self.get_covout:
+            extra_files.append(output_train_dir / "cov_embeddings.tsv")
+        if self.get_taxout and features.use_taxonomy:
+            extra_files.append(output_train_dir / "tax_embeddings.tsv")
+        embeddings = self.load_completed_embeddings(embedding_path, contigs, logger, extra_files)
+        if embeddings is not None:
             return embeddings
 
         self.unify_seeds(
@@ -226,6 +284,26 @@ class SimCLRTrainer(BaseTrainer):
         )
         
 
+        codon_encoder = None
+        if codon_enabled:
+            regions = read_gff(codon_gff)
+            if not any(name in regions for name in namelist):
+                raise ValueError("GFF has no CDS matching retained contig IDs")
+            codon_df, counts = prepare_codon_views(
+                fragment_dict, namelist, regions, feature_df.index,
+                mode="rscu_shrinkage", alpha=self.codon_prior,
+            )
+            if not (counts > 0).any():
+                raise ValueError("No valid sense codons in retained views")
+            logger.info(f"RSCU: {len(counts)} views, {(counts == 0).sum()} missing codon observations")
+            # Carry an explicit 60-column trailer through every existing batch path.
+            # The model removes it before the canonical backbone; dimensions above stay unchanged.
+            attrs = feature_df.attrs.copy()
+            feature_df = pd.concat([feature_df, codon_df, counts.astype(np.float32)], axis=1)
+            feature_df.attrs = attrs
+            codon_encoder = CodonEncoder(input_dim=59, hidden_dim=self.codon_hidden_dim,
+                output_dim=output_dim, alpha=self.codon_alpha, tau=self.codon_tau)
+
         corgi_dim = composition_dim - kmer_dim
 
         # prepare model.
@@ -264,6 +342,7 @@ class SimCLRTrainer(BaseTrainer):
 
             model = SimCLRNet(
                 protein_encoder=protein_encoder,
+                codon_encoder=codon_encoder,
                 in_sz=in_size,
                 out_sz=output_dim,
                 emb_szs=[self.hiddim] * 3,
@@ -1322,39 +1401,7 @@ class SimCLRTrainer(BaseTrainer):
         """
         Augmentation of contigs only. The returned data is a dictionary storing: raw contig -> ( seq, header, (start, end) )
         """
-        # three things used across the stage:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        FragMent_Dict: OrderedDict = OrderedDict()
-        All_Fragments: list = []
-
-        FragMent_Dict, All_Fragments = self.augmentation(
-            fasta_file=str(contigs),
-            num_views=view_num,
-            length_threshold=contig_length,
-        )
-
-        # save the fragments to file for potential reuse in the future stages, to save time for augmentation in the future.
-
-        for view in range(view_num):
-            output_fasta = os.path.join(
-                output_dir, f"augmented_fragments_view{view}.fasta"
-            )
-            view_fragments = [
-                (header, seq)
-                for header, seq in All_Fragments
-                if header.endswith(f".{view}")
-            ]
-            with open(output_fasta, "w") as f:
-                for fragment_header, fragment_seq in view_fragments:
-                    f.write(f">{fragment_header}\n")
-                    f.write(f"{fragment_seq}\n")
-
-        # copy raw fasta file to augmented_fragments_view0.fasta.
-        # raw_fasta = os.path.join(output_dir, f"augmented_fragments_view0.fasta")
-        # if not os.path.exists(raw_fasta):
-        #     os.symlink(os.path.abspath(contigs), raw_fasta) # create a symbolic link to the original contigs fasta file for view 0, which is the unaugmented view.
-
-        return FragMent_Dict, All_Fragments
+        return self.cached_augmentation(contigs, view_num, contig_length, output_dir)
 
 
 def _first_nonfinite_report(model, x_comp, x_cov, tax_features, logger):
@@ -1363,7 +1410,7 @@ def _first_nonfinite_report(model, x_comp, x_cov, tax_features, logger):
         stats = {"cov_model_out": model.cov_model(unpack_features(x_cov)[0])}
         if model.tax_model is not None and tax_features is not None:
             stats["tax_model_out"] = model.tax_model(tax_features)
-        feats, cov_out = model(x_comp, x_cov, tax_features)
+        feats, cov_out = model(x_comp, x_cov, tax_features)[:2]
         stats["backbone_out"] = feats
         stats["cov_out"] = cov_out
         for name, tensor in stats.items():

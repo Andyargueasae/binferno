@@ -328,12 +328,16 @@ class BarlowTwinsTrainer(BaseTrainer):
             output_train_dir = output_train_dir / f"esmc-{key}"
         output_train_dir.mkdir(parents=True, exist_ok=True)
         embedding_path = output_train_dir / "embeddings.tsv"
-        if embedding_path.exists():
-            logger.info(
-                f"Embeddings already exist at {embedding_path}. Loading embeddings from file."
+        extra_files = []
+        if self._common.get_individual_embs:
+            extra_files.append(output_train_dir / "cov_embeddings.tsv")
+            extra_files.append(output_train_dir / "tnf_embeddings.tsv")
+        embeddings = self.load_completed_embeddings(embedding_path, contigs, logger, extra_files)
+        if embeddings is not None:
+            return pd.DataFrame(
+                F.normalize(torch.from_numpy(embeddings.values).float(), dim=1).numpy(),
+                index=embeddings.index, columns=embeddings.columns,
             )
-            embeddings = pd.read_csv(embedding_path, sep="\t", header=0, index_col=0)
-            return embeddings
 
         fragment_dict, all_fragments, namelist = self.gen_views(
             contigs=contigs,
@@ -495,17 +499,16 @@ class BarlowTwinsTrainer(BaseTrainer):
             )
             model.load_state_dict(torch.load(model_path, map_location=device))
 
-        if not embedding_path.exists():
-            orig_df = feature_df[feature_df.index.str.endswith(".original")]
-            namelist = [index.rsplit(".", 1)[0] for index in orig_df.index]
-            embeddings = self.get_embeddings(
-                model=model,
-                data_df=feature_df,
-                output_path=embedding_path,
-                batch_size=self._common.batch_size,
-                save_individual_embs=self._common.get_individual_embs,
-                taxonomy_features=taxonomy_df,
-            )
+        orig_df = feature_df[feature_df.index.str.endswith(".original")]
+        namelist = [index.rsplit(".", 1)[0] for index in orig_df.index]
+        embeddings = self.get_embeddings(
+            model=model,
+            data_df=feature_df,
+            output_path=embedding_path,
+            batch_size=self._common.batch_size,
+            save_individual_embs=self._common.get_individual_embs,
+            taxonomy_features=taxonomy_df,
+        )
 
         embeddings = pd.DataFrame(
             F.normalize(torch.from_numpy(embeddings.values).float(), dim=1).numpy(),
@@ -1613,32 +1616,7 @@ class BarlowTwinsTrainer(BaseTrainer):
         """
         Augmentation of contigs only. The returned data is a dictionary storing: raw contig -> ( seq, header, (start, end) )
         """
-        # three things used across the stage:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        FragMent_Dict: OrderedDict = OrderedDict()
-        All_Fragments: list = []
-
-        FragMent_Dict, All_Fragments = self.augmentation(
-            fasta_file=str(contigs),
-            num_views=view_num,
-            length_threshold=contig_length,
-        )
-
-        for view in range(view_num):
-            output_fasta = os.path.join(
-                output_dir, f"augmented_fragments_view{view}.fasta"
-            )
-            view_fragments = [
-                (header, seq)
-                for header, seq in All_Fragments
-                if header.endswith(f".{view}")
-            ]
-            with open(output_fasta, "w") as f:
-                for fragment_header, fragment_seq in view_fragments:
-                    f.write(f">{fragment_header}\n")
-                    f.write(f"{fragment_seq}\n")
-
-        return FragMent_Dict, All_Fragments
+        return self.cached_augmentation(contigs, view_num, contig_length, output_dir)
 
     def gen_views(
         self,
@@ -1658,20 +1636,6 @@ class BarlowTwinsTrainer(BaseTrainer):
         namelist = list(
             FragMent_Dict.keys()
         )  # the ordered contig names which will be used for indexing the features.
-
-        for view in range(view_num):
-            output_fasta = os.path.join(
-                output_dir, f"augmented_fragments_view{view}.fasta"
-            )
-            view_fragments = [
-                (header, seq)
-                for header, seq in All_Fragments
-                if header.endswith(f".{view}")
-            ]
-            with open(output_fasta, "w") as f:
-                for fragment_header, fragment_seq in view_fragments:
-                    f.write(f">{fragment_header}\n")
-                    f.write(f"{fragment_seq}\n")
 
         return FragMent_Dict, All_Fragments, namelist
 

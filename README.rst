@@ -48,6 +48,40 @@ To verify installation, run:
     binferno --help
     
 
+Resuming an interrupted run
+==========================
+
+Rerun the same command with the same ``--output-dir`` to resume automatically.
+Binferno reuses matching SimCLR/Barlow Twins embeddings (including the existing
+``codon-*`` and ``esmc-*`` training directories), or loads a completed model to
+finish embedding inference. Incomplete embedding tables are regenerated.
+Augmentation caches preserve the crop sequences and coordinates needed by
+coverage and codon features. Existing FASTAs without coordinate metadata are
+checked against regenerated crops before their feature tables are reused.
+
+Completed dimension reduction, clustering, and final output generation are
+recorded in ``OUTPUT_DIR/.resume``. Subsequent runs skip these stages when their
+inputs and required output files still match. Interrupted postprocessing reuses
+completed clustering and the existing CheckM profile cache. A changed clustering
+input preserves the previous clustering and final outputs under
+``.resume/previous-run-*`` before starting a new run.
+
+To finish only postprocessing from an existing ``cluster_res/cluster_results.pkl``,
+add ``--postprocess-only --postprocessor.checkm-database /path/to/checkm_data``
+to the original command. This explicitly skips augmentation, training, reduction,
+and clustering, even if the current training hash differs from the original run.
+
+Reuse an output directory only for identical input files and training options.
+Use a new output directory when changing BAMs, training configuration or features;
+legacy embedding/model caches cannot establish that those inputs are unchanged.
+
+Older ``cluster_res/cluster_results.pkl`` files are adopted on the first rerun,
+assuming the original inputs and options are unchanged, because older versions
+did not record those options. Delete that pickle before rerunning if the old
+clustering settings are unknown or have changed. A ``--train-only`` run stops
+after embeddings; rerun without that option to continue the pipeline.
+
+
 Input Data
 ================
 
@@ -56,6 +90,17 @@ But we also provide options to improve the binning:
 
  - **Canonical 7-rank taxonomy**: Binferno can use the taxonomy information of contigs to improve the binning results. The taxonomy information can be obtained from tools like Kraken2 or Kaiju. The taxonomy information should be provided in a tab-delimited file with two columns: contigs and taxonomy predictions.
  - **ESM-C protein language model**: Binferno also incorporates the ESM-C protein language model to extract features from the ORFs predicted on contigs. Through mean or attention pooling, the ESM-C features per contig can be involved in training and finally contribute to improved embeddings used for clustering.  
+
+Optional codon usage (experimental)
+===================================
+
+Regularised relative synonymous codon usage (RSCU) is an opt-in SimCLRNet
+feature. Enable it with ``--training.simclr.use-rscu`` in addition to
+``--training.use-simclr``. TNF and coverage must both be enabled.
+Pyrodigal predicts table-11 CDS automatically, or provide a compatible
+GFF3 via ``--training.simclr.codon-gff``. The feature is not supported
+by Barlow Twins alone or taxonomy-only embeddings. Use a fresh output
+directory when comparing configurations. CheckM remains the postprocessor.
 
 Usage
 =====

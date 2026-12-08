@@ -56,7 +56,7 @@ def _orf_coordinates(record):
 
 
 class ESMCConfig(BaseModel):
-    enabled: bool = Field(default=False, description="Include the ESM-C protein modality.")
+    enabled: bool = Field(default=False, description="[Deprecated] Include the ESM-C protein modality. This feature is not recommended anymore, don't use it.")
     model: Literal["esmc_300m", "esmc_600m"] = "esmc_300m"
     pooling: Literal["mean", "attention"] = "mean"
     fusion: Literal["residual", "concat"] = Field(

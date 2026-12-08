@@ -53,6 +53,8 @@ class BinfernoTrainer(BaseTrainer):
         """
         # determine the training method to be used.
         simclr, barlow_twins = self.use_simclr, self.use_barlowtwins
+        if (self.simclr.use_rscu or self.simclr.codon_gff is not None) and not simclr:
+            raise ValueError("RSCU requires --training.use-simclr")
         train_modules = []
         output_dirs = []
         embeddings = pd.DataFrame()
