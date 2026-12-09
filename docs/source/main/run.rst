@@ -11,7 +11,7 @@ Introducing new features: RSCU
 =========================
 RSCU features measure the codon usage preference of a given contig, in benchmarking we found it benefiting the baseline binferno by having more NC bins introduced than degraded. 
 
-.. image:: ../../_static/images/rscu_features.png
+.. image:: ../../_static/images/rscu_features.svg
    :width: 100%
    :align: center
 
