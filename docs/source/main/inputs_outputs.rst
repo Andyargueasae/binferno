@@ -10,7 +10,9 @@ Hence, we introduce two new modalities we feed into Binferno:
 
  - Canonincal 7-rank taxonomy, from domain to species if availabe;
 
- - ESM-C encoded protein latents aligned with the sliced views;
+ - Centered regularized relative synonymous codon usage (RSCU) features, which is a 59-dimensional vector for each contig;
+
+ - ``ESM-C encoded protein latents aligned with the sliced views, deprecated in current version;``
 
 The two new features both show improved binning outcomes in samples especially using long-read platforms.
 
@@ -35,4 +37,4 @@ Once ready, prepare the taxonomy table using the following commands:
     echo -e "contigs\tpredictions" > taxonomy.tsv
     paste <(cut -f1 output_mmseqs_lca.tsv) <(cut -f9 output_mmseqs_lca.tsv) >> taxonomy.tsv
 
-For ESM-C, good news, you don't need to do anything to prepare this. We will install esm package along with Binferno and it will detect the cli commands to begin encoding the predicted ORFs automatically. 
+For ESM-C and RSCU features, good news, you don't need to do anything to prepare this. We will install esm package along with Binferno and it will detect the cli commands to begin encoding the predicted ORFs automatically. 
