@@ -1,0 +1,42 @@
+name: CheckM 1.3 compatibility
+on:
+  push:
+    branches: ['experiment/checkm13-python311']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install candidate CheckM
+        run: |
+          python -m pip install 'checkm-genome>=1.3,<2'
+          python -m pip check
+      - name: Probe marker APIs
+        run: python scripts/check_checkm13_compatibility.py
+      - name: Resolve Binferno candidate dependencies
+        run: |
+          pipx install poetry
+          python - <<'PY'
+          from pathlib import Path
+          p = Path("pyproject.toml")
+          s = p.read_text()
+          assert '>=3.10,<3.13' in s and '>=1.1.3,<=1.2.4' in s
+          p.write_text(s.replace('>=3.10,<3.13', '>=3.11,<3.13').replace('>=1.1.3,<=1.2.4', '>=1.3,<2'))
+          PY
+          poetry env use "$(command -v python)"
+          poetry lock
+          poetry check --lock
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checkm13-lock-py${{ matrix.python }}
+          path: poetry.lock
