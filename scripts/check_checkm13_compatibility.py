@@ -7,7 +7,7 @@ from checkm.defaultValues import DefaultValues
 
 def main():
     print("CheckM:", version("checkm-genome"))
-    run(["checkm", "--version"], check=True)
+    run(["checkm", "-h"], check=True)
     assert DefaultValues.BIN_STATS_EXT_OUT
     root = Path(__file__).resolve().parents[1]
     marker_dir = root / "binferno/postprocessing/scripts/checkm_ms"
