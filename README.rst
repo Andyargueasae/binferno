@@ -49,7 +49,7 @@ To verify installation, run:
     
 
 Resuming an interrupted run
-===========================
+============================
 
 Rerun the same command with the same ``--output-dir`` to resume automatically.
 Binferno reuses matching SimCLR/Barlow Twins embeddings (including the existing
