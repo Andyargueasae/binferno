@@ -31,11 +31,11 @@ Binferno is installable via pip:
 
     pip install binferno
 
-Or, you can install it via conda using conda-forge and bioconda channels:
+Or, you can install it via conda using conda-forge and bioconda channels. Currently only Binferno v0.1.0 is available for conda installation. You can create a new conda environment and install Binferno with the following command:
 
 .. code-block:: bash
 
-    mamba create -y -n binferno-010 \
+    mamba create -y -n binferno-env \
         --override-channels --strict-channel-priority \
         -c conda-forge -c bioconda \
         'python=3.10' 'binferno=0.1.0'
@@ -89,9 +89,9 @@ Like most other metagenomic binners, Binferno uses two types of features: sequen
 But we also provide options to improve the binning:
 
  - **Canonical 7-rank taxonomy**: Binferno can use the taxonomy information of contigs to improve the binning results. The taxonomy information can be obtained from tools like Kraken2 or Kaiju. The taxonomy information should be provided in a tab-delimited file with two columns: contigs and taxonomy predictions.
- - **ESM-C protein language model**: Binferno also incorporates the ESM-C protein language model to extract features from the ORFs predicted on contigs. Through mean or attention pooling, the ESM-C features per contig can be involved in training and finally contribute to improved embeddings used for clustering.  
+ - **Relative Synonymous Codon Usage (RSCU)**: Binferno can use RSCU, which measures the observed usage of a codon relative to its expected usage under uniform synonymous codon choice, to create discriminative signals that clusters purer MAGs.  
 
-Optional codon usage (experimental)
+Optional codon usage
 ===================================
 
 Regularised relative synonymous codon usage (RSCU) is an opt-in SimCLRNet
