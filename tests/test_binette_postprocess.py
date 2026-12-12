@@ -43,8 +43,9 @@ def test_mocked_binette(tmp_path, monkeypatch):
         (out/"final_bins_quality_reports.tsv").write_text("name\nbinette_bin1\n")
         assert kwargs["check"] is True
         assert "--no-write-fasta-bins" in cmd
+        assert cmd[cmd.index("--min_completeness")+1] == "50"
     monkeypatch.setattr(p.subprocess,"run",run)
     out=tmp_path/"out"
-    BinfernoPostprocessor(checkm2_database=str(db),minbin_size=1)(
+    BinfernoPostprocessor(checkm2_database=str(db),minbin_size=1,binette_min_completeness=50)(
         fa,ClusterResult(1,{"a":frame}),out,1)
     assert (out/"res_bins/binette_bin1.fa").exists()

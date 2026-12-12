@@ -112,8 +112,8 @@ class BinfernoPostprocessor(BasePostprocessor):
     checkm2_database: str = Field(default="", description="CheckM2 DIAMOND .dmnd database")
     minbin_size: int = Field(default=200000, gt=0)
     binette_max_length: int = Field(default=10000000, gt=0)
-    binette_min_completeness: float = Field(default=40, ge=0, le=100)
-    binette_max_contamination: float = Field(default=10, ge=0)
+    binette_min_completeness: int = Field(default=40, ge=0, le=100)
+    binette_max_contamination: int = Field(default=10, ge=0)
     binette_contamination_weight: float = Field(default=2, ge=0)
     binette_low_mem: bool = False
     checkm_database: Path = Field(default=Path(""))
