@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.12'
       - name: Verify package and module versions match
         run: python scripts/check_version.py
 
@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11"]
+        python-version: ["3.12"]
     
     # The steps start by installing poetry and mamba.
     steps:
@@ -64,8 +64,8 @@ jobs:
     - name: Installation
       run: |
         poetry env use "${{ matrix.python-version }}"
-        poetry check --lock
-        poetry install --no-interaction --no-ansi
+        poetry lock
+        poetry install --extras legacy-checkm --no-interaction --no-ansi
       env:
         # Keep wheel downloads in a disposable runner directory.
         POETRY_CACHE_DIR: ${{ runner.temp }}/poetry-cache

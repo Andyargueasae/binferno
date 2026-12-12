@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 from loguru import logger
 
-from binferno.postprocessing import BinfernoPostprocessor
+from binferno.postprocessing.legacy_checkm import LegacyCheckMPostprocessor as BinfernoPostprocessor
 from binferno.clustering.base import ClusterResult
 
 
@@ -85,13 +85,13 @@ def test_postprocessor_calls_expected_pipeline_non_plastid(tmp_path, monkeypatch
     ):
         calls["filter"] += 1
 
-    monkeypatch.setattr("binferno.postprocessing.GenomeProfiler", DummyProfiler)
+    monkeypatch.setattr("binferno.postprocessing.legacy_checkm.GenomeProfiler", DummyProfiler)
     monkeypatch.setattr(
-        "binferno.postprocessing.estimate_bins_quality_nobins",
+        "binferno.postprocessing.legacy_checkm.estimate_bins_quality_nobins",
         fake_estimate_bins_quality_nobins,
     )
     monkeypatch.setattr(
-        "binferno.postprocessing.filter_small_bins",
+        "binferno.postprocessing.legacy_checkm.filter_small_bins",
         fake_filter_small_bins,
     )
 
@@ -148,13 +148,13 @@ def test_postprocessor_calls_expected_pipeline_plastid(tmp_path, monkeypatch):
     ):
         pass
 
-    monkeypatch.setattr("binferno.postprocessing.GenomeProfiler", DummyProfiler)
+    monkeypatch.setattr("binferno.postprocessing.legacy_checkm.GenomeProfiler", DummyProfiler)
     monkeypatch.setattr(
-        "binferno.postprocessing.estimate_bins_quality_nobins_pltd",
+        "binferno.postprocessing.legacy_checkm.estimate_bins_quality_nobins_pltd",
         fake_estimate_bins_quality_nobins_pltd,
     )
     monkeypatch.setattr(
-        "binferno.postprocessing.filter_small_bins",
+        "binferno.postprocessing.legacy_checkm.filter_small_bins",
         fake_filter_small_bins,
     )
 

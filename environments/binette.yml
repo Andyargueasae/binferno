@@ -1,0 +1,11 @@
+name: binferno-binette-qa
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.12
+  - binette=1.4.1
+  - checkm2=1.1.0
+  - scikit-learn=1.6.1
+  - diamond>=2.1,<3

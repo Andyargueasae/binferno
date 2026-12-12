@@ -1,36 +1,7 @@
-name: publish
-on:
-  push:
-    tags:
-      - 'v*.*.*'
+name: publish disabled on experimental branch
+on: workflow_dispatch
 jobs:
-  build:
+  disabled:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive  # Ensure submodules are checked out
-      - name: Install poetry
-        run: pipx install poetry
-      - name: Install dependencies
-        uses: actions/setup-python@v5
-        with:
-          python-version: 3.11
-          cache: 'poetry'
-      - name: Verify release tag matches package version
-        env:
-          RELEASE_TAG: ${{ github.ref_name }}
-        run: python scripts/check_version.py --tag "$RELEASE_TAG"
-      - name: Check locked metadata
-        run: poetry check --lock
-      - name: Build library
-        run: poetry build
-      - name: Validate package metadata and README
-        run: pipx run twine check --strict dist/*
-      - name: Publish library
-        env:
-          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
-        run: |
-          poetry config pypi-token.pypi $PYPI_TOKEN
-          poetry publish
- 
+      - run: echo 'Experimental Binette branch is not published to PyPI.'

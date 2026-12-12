@@ -224,7 +224,7 @@ def binferno(
     results_output_dir.mkdir(parents=True, exist_ok=True)
 
     post_key = cache_key("postprocessing-v1", cluster_key, config_identity(postprocessor))
-    if load_stage(resume_dir / "postprocessing.pkl", post_key, logger):
+    if getattr(postprocessor, "backend", None) != "binette" and load_stage(resume_dir / "postprocessing.pkl", post_key, logger):
         logger.info("Reusing completed postprocessing. Binferno pipeline already completed successfully.")
         return
 

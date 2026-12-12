@@ -1,3 +1,47 @@
+Binette experimental branch
+===========================
+
+This branch uses Binette 1.4.1 / CheckM2 1.1.0 as the default postprocessor
+for bacterial and archaeal bins. The standard main branch is unchanged.
+Python 3.12 is the target. Binette is a separate Conda environment to keep
+CheckM2's scikit-learn 1.6.1 and TensorFlow isolated from the training stack.
+
+Installation from this checkout (Linux):
+
+.. code-block:: bash
+
+    mamba env create -f environment.yml
+    mamba env create -f environments/binette.yml
+    conda activate binferno
+    conda run -n binferno-binette-qa binette --version
+    conda run -n binferno-binette-qa checkm2 database --download --path /path/to/db
+
+Use the original pipeline command, replacing CheckM database options with:
+
+.. code-block:: bash
+
+    --postprocessor.binette-conda-env /absolute/path/to/binferno-binette-qa \
+    --postprocessor.checkm2-database /path/to/uniref100.KO.1.dmnd
+
+For saved clustering results, add ``--postprocess-only`` to your original command.
+All distinct partitions are exported separately; noise label -1 is removed.
+The final mapping is validated and bins below minbin_size are filtered.
+Raw Binette reports remain in binette-*/results; they may include bins removed
+by the final size filter. Each invocation uses a fresh work directory, and
+pipeline-level postprocessing cache is bypassed for Binette. No automatic
+annotation reuse across runs yet.
+
+For plastid mode or baseline comparisons install ``pip install '.[legacy-checkm]'``
+and explicitly select ``--postprocessor.backend checkm`` with the CheckM database.
+Do not assume Binette is faster than CheckM: many related partitions can lead
+to expensive clique enumeration. Benchmark saved clustering results first.
+Cite Binette (https://doi.org/10.21105/joss.06782) and CheckM2.
+
+This branch is experimental and is not intended for publishing to the main
+PyPI/Bioconda release channels. The lock must be regenerated for Python 3.12.
+
+----
+
 
 ======================================================
 Binferno: Contrastive Barlow-Twins metagenomic binning
