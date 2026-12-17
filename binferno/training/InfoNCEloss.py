@@ -20,32 +20,26 @@ class info_nce_loss(nn.Module):
             self._cache[key] = (pos_idx, same_contig)
         return self._cache[key]
 
-    def _neg_logpartition(self, neg, n_views):
-        """log sum_k exp(s_k) over the negatives of each row -> [total, 1]."""
-        return torch.logsumexp(neg, dim=1, keepdim=True)
-
     def forward(self, features, device=None, batch_size: int = 1024, n_views: int = 6):
+        """COMEBin InfoNCE: one cross-entropy row per anchor-positive pair."""
         device = features.device if device is None else device
         pos_idx, same_contig = self._masks(batch_size, n_views, device)
 
-        # Always score in fp32 even if the caller is inside autocast.
         features = F.normalize(features.float(), dim=1)
-        sim = (features @ features.T) / self.temperature
+        sim = features @ features.T
+        positives = sim.gather(1, pos_idx).reshape(-1, 1)
+        negatives = sim[~same_contig].view(sim.size(0), -1)
+        negatives = negatives[:, None].expand(-1, n_views - 1, -1).flatten(0, 1)
 
-        # [total * (n_views - 1), 1]
-        positives = torch.gather(sim, 1, pos_idx).reshape(-1, 1)
+        logits = torch.cat([positives, negatives], dim=1) / self.temperature
+        labels = torch.zeros(logits.size(0), dtype=torch.long, device=features.device)
+        loss = F.cross_entropy(logits, labels)
 
-        neg = sim.masked_fill(same_contig, float("-inf"))
-        neg_lse = self._neg_logpartition(neg, n_views)  # [total, 1]
-        neg_lse = neg_lse.repeat_interleave(n_views - 1, dim=0)  # [total*(V-1), 1]
-
-        # -log( exp(pos) / (exp(pos) + sum_k exp(neg_k)) )
-        loss = (torch.logaddexp(positives, neg_lse) - positives).mean()
-
+        # Preserve Binferno's strict top-1 comparison, including ties.
         with torch.no_grad():
-            max_neg = neg.max(dim=1, keepdim=True).values
-            max_neg = max_neg.repeat_interleave(n_views - 1, dim=0)
-            top1 = (positives > max_neg).float().mean().item() * 100.0
+            max_neg = sim.masked_fill(same_contig, float("-inf")).amax(dim=1, keepdim=True)
+            max_neg = (max_neg / self.temperature).repeat_interleave(n_views - 1, dim=0)
+            top1 = (logits[:, :1] > max_neg).float().mean().item() * 100.0
 
         return loss, top1
 
@@ -79,3 +73,28 @@ class InfoNCEHardNegative(info_nce_loss):
             - den
             + torch.log(torch.tensor(float(n_neg), device=neg.device, dtype=neg.dtype))
         )
+
+    def forward(self, features, device=None, batch_size: int = 1024, n_views: int = 6):
+        device = features.device if device is None else device
+        pos_idx, same_contig = self._masks(batch_size, n_views, device)
+
+        # Always score in fp32 even if the caller is inside autocast.
+        features = F.normalize(features.float(), dim=1)
+        sim = (features @ features.T) / self.temperature
+
+        # [total * (n_views - 1), 1]
+        positives = torch.gather(sim, 1, pos_idx).reshape(-1, 1)
+
+        neg = sim.masked_fill(same_contig, float("-inf"))
+        neg_lse = self._neg_logpartition(neg, n_views)  # [total, 1]
+        neg_lse = neg_lse.repeat_interleave(n_views - 1, dim=0)  # [total*(V-1), 1]
+
+        # -log( exp(pos) / (exp(pos) + sum_k exp(neg_k)) )
+        loss = (torch.logaddexp(positives, neg_lse) - positives).mean()
+
+        with torch.no_grad():
+            max_neg = neg.max(dim=1, keepdim=True).values
+            max_neg = max_neg.repeat_interleave(n_views - 1, dim=0)
+            top1 = (positives > max_neg).float().mean().item() * 100.0
+
+        return loss, top1
