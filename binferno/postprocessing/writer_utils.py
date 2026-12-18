@@ -530,7 +530,7 @@ def summarize_method_quality(
                 num_905 += 1
 
         total_score = num_5010 + num_7010 + num_9010 + num_505 + num_705 + num_905
-        total_score_cont5 = num_505 + num_705 + num_905
+        total_score_cont5 = num_705 + num_905
 
         bin_quality_dict[method_id]["num_5010"] = num_5010
         bin_quality_dict[method_id]["num_7010"] = num_7010
