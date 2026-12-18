@@ -499,11 +499,9 @@ def summarize_method_quality(
     """
     Build per-method summary counts and choose the best method.
 
-    Scoring criteria preserved from the original code.
+    Maximize num_905, then sum_cont5, matching the quality summary table.
     """
     bin_quality_dict = defaultdict(dict)
-    method_scores = []
-    method_scores_cont5 = []
 
     for method_id in methods_sorted:
         num_5010 = 0
@@ -530,7 +528,7 @@ def summarize_method_quality(
                 num_905 += 1
 
         total_score = num_5010 + num_7010 + num_9010 + num_505 + num_705 + num_905
-        total_score_cont5 = num_705 + num_905
+        total_score_cont5 = num_505 + num_705 + num_905
 
         bin_quality_dict[method_id]["num_5010"] = num_5010
         bin_quality_dict[method_id]["num_7010"] = num_7010
@@ -541,22 +539,13 @@ def summarize_method_quality(
         bin_quality_dict[method_id]["sum"] = total_score
         bin_quality_dict[method_id]["sum_cont5"] = total_score_cont5
 
-        method_scores.append(total_score)
-        method_scores_cont5.append(total_score_cont5)
-
-    max_score = max(method_scores)
-    tied_methods = []
-    tied_cont5_scores = []
-
-    for i, method_id in enumerate(methods_sorted):
-        if method_scores[i] == max_score:
-            tied_methods.append(method_id)
-            tied_cont5_scores.append(method_scores_cont5[i])
-
-    if len(tied_methods) == 1:
-        best_method = tied_methods[0]
-    else:
-        best_method = tied_methods[tied_cont5_scores.index(max(tied_cont5_scores))]
+    best_method = max(
+        bin_quality_dict,
+        key=lambda method_id: (
+            bin_quality_dict[method_id]["num_905"],
+            bin_quality_dict[method_id]["sum_cont5"],
+        ),
+    )
 
     return bin_quality_dict, best_method
 
