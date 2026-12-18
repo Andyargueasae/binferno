@@ -1,4 +1,4 @@
-"""Optional bounded residual module for subsequent SimCLR integration."""
+"""L2-normalized RSCU block for concatenation before the shared SimCLR MLP."""
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -10,17 +10,16 @@ class CodonEncoder(nn.Module):
         super().__init__()
         if not 0 <= alpha <= 1 or tau <= 0:
             raise ValueError("Invalid residual strength or reliability constant")
-        self.alpha = alpha
-        self.tau = tau
+        # Accept legacy alpha and tau for CLI compatibility only.
+        self.output_dim = output_dim
         self.encoder = nn.Sequential(nn.Linear(input_dim, hidden_dim),
                                      nn.LayerNorm(hidden_dim), nn.GELU(),
                                      nn.Linear(hidden_dim, output_dim))
 
-    def forward(self, canonical, features, counts):
-        if canonical.ndim != 2 or features.ndim != 2 or counts.numel() != len(canonical):
-            raise ValueError("Expected aligned batch matrices and codon counts")
-        counts = counts.reshape(-1, 1).to(device=canonical.device, dtype=torch.float32).clamp_min(0)
-        weight = counts / (counts + self.tau)
-        residual = F.normalize(self.encoder(features).float(), dim=-1)
-        scale = canonical.float().norm(dim=-1, keepdim=True).detach()
-        return canonical.float() + self.alpha * weight * scale * residual
+    def forward(self, features, counts):
+        if features.ndim != 2 or counts.numel() != len(features):
+            raise ValueError("Expected aligned RSCU features and codon counts")
+        present = counts.reshape(-1, 1).to(features.device) > 0
+        encoded = F.normalize(self.encoder(features).float(), dim=-1)
+        # Mask after encoding so biases cannot create signal for missing views.
+        return encoded.masked_fill(~present, 0.0)

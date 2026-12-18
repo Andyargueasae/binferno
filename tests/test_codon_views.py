@@ -20,14 +20,11 @@ def test_view_alignment():
     assert x.shape == (4,59)
 
 
-def test_residual_bound_and_missing():
+def test_normalized_codon_block_and_missing():
     model = CodonEncoder(output_dim=16, alpha=.05, tau=300)
-    z = torch.randn(4,16)
-    x = torch.randn(4,59)
-    n = torch.tensor([0.,300.,600.,10000.])
-    y = model(z,x,n)
-    torch.testing.assert_close(y[0],z[0])
-    bound = .05*n/(n+300)*z.norm(dim=-1)
-    assert torch.all((y-z).norm(dim=-1)<=bound+1e-6)
-    y.square().mean().backward()
-    assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters())
+    x = torch.randn(1, 59).expand(4, -1)
+    y = model(x, torch.tensor([0., 1., 300., 10000.]))
+    assert y.shape == (4, 16)
+    torch.testing.assert_close(y[0], torch.zeros_like(y[0]))
+    torch.testing.assert_close(y[1:].norm(dim=-1), torch.ones(3))
+    torch.testing.assert_close(y[1:], y[1].expand(3, -1))

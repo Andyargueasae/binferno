@@ -13,12 +13,20 @@ def test_simclr_codon_trailer_and_gradient():
     tnf, coverage = torch.rand(4,136), torch.rand(4,4)
     counts = torch.tensor([[0.], [300.], [1000.], [100000.]])
     packed = torch.cat([tnf, torch.randn(4,59), counts], dim=1)
+    inputs = []
+    handle = model.fc[0].register_forward_pre_hook(
+        lambda module, args: inputs.append(args[0].detach())
+    )
     fused, cov_out = model(packed, coverage)
-    model.codon_encoder = None
-    canonical, cov_ref = model(tnf, coverage)
-    model.codon_encoder = encoder
-    torch.testing.assert_close(fused[0], canonical[0])
-    torch.testing.assert_close(cov_out, cov_ref)
-    assert torch.all((fused-canonical).norm(dim=1) <= .1*canonical.norm(dim=1)+1e-6)
+    handle.remove()
+    assert fused.shape == (4, 8)
+    torch.testing.assert_close(cov_out, cov(coverage))
+    expected = torch.cat([
+        tnf,
+        torch.nn.functional.normalize(cov_out),
+        encoder(packed[:, -60:-1], counts),
+    ], dim=1)
+    torch.testing.assert_close(inputs[0], expected)
     fused.square().mean().backward()
     assert all(p.grad is not None and torch.isfinite(p.grad).all() for p in encoder.parameters())
+    assert encoder.encoder[0].weight.grad.abs().sum() > 0

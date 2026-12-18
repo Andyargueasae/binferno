@@ -195,8 +195,10 @@ class SimCLRNet(nn.Module):
         self.fusion = fusion
         self.prot_concat_fusion = None
         
+        # Keep self.in_sz as the canonical width for unpacking the RSCU trailer.
+        codon_dim = codon_encoder.output_dim if codon_encoder is not None else 0
         stack = _build_embedding_stack(
-            in_sz=self.in_sz,
+            in_sz=self.in_sz + codon_dim,
             out_sz=self.out_sz,
             emb_szs=emb_szs,
             ps=ps,
@@ -266,6 +268,10 @@ class SimCLRNet(nn.Module):
                     "Taxonomic features are required when SimCLRNet has a tax_model."
                 )
 
+        if self.codon_encoder is not None:
+            codon_emb = self.codon_encoder(codon_features, codon_counts)
+            x = torch.cat([x, codon_emb], dim=-1)
+
         output = self.fc(x)
 
         if self.fusion == "concat":
@@ -291,9 +297,6 @@ class SimCLRNet(nn.Module):
                 protein_ids,
                 view_ids,
             )
-
-        if self.codon_encoder is not None:
-            output = self.codon_encoder(output, codon_features, codon_counts)
 
         if self.cov_model is not None:
             if self.pretrained_model is not None:
